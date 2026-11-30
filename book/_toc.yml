@@ -2,16 +2,35 @@ format: jb-book
 root: intro
 
 parts:
-  - caption: "Milestone 1 - Data Crawling"
+  - caption: "Milestone 1 — Data Crawling"
     chapters:
-      - file: m1/01_introduction
-      - file: m1/02_data_sources
-      - file: m1/03_architecture
-      - file: m1/04_data_organization
-      - file: m1/05_results
-      - file: m1/06_benchmark
-      - file: m1/07_discussion
+      - file: m1/index
+        sections:
+          - file: m1/01_scope_and_sources
+          - file: m1/02_pipeline_architecture
+          - file: m1/03_entry_discovery
+          - file: m1/04_source_downloader
+          - file: m1/05_source_processing_and_metadata
+          - file: m1/06_reference_crawling
+          - file: m1/07_corpus_and_validation
+          - file: m1/08_results
+          - file: m1/09_performance
+          - file: m1/10_discussion
 
-  - caption: "Appendices"
+  - caption: "Milestone 2 — Hierarchical Parsing and Standardization"
+    chapters:
+      - file: m2/index
+        sections:
+          - file: m2/01_scope_and_pipeline
+          - file: m2/02_multifile_gathering
+          - file: m2/03_hierarchy_parser
+          - file: m2/04_standardization_and_content_dedup
+          - file: m2/05_reference_extraction_and_dedup
+          - file: m2/06_outputs_and_validation
+          - file: m2/07_results
+          - file: m2/08_performance
+          - file: m2/09_discussion
+
+  - caption: "Appendix"
     chapters:
       - file: references
