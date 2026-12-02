@@ -2,22 +2,22 @@
 
 <!-- Owner: TV4 — Quốc Học; implementation: normalization.py and deduplication.py. Receives citation maps from TV5. -->
 
-This module converts TV3's version-level `RawTree` objects into standardized, sentence-granular `NormalizedVersion` trees and deduplicates identical content across versions of each publication. Deduplication operates at the normalized element level rather than treating an entire document version as a single comparison unit. It is implemented as two pure, stateless components:
+This module converts the Hierarchical Parser's version-level `RawTree` objects into standardized, sentence-granular `NormalizedVersion` trees and deduplicates identical content across versions of each publication. Deduplication operates at the normalized element level rather than treating an entire document version as a single comparison unit. It is implemented as two pure, stateless components:
 
-- `src/parsing/normalization.py`: removes nonsemantic LaTeX formatting and comments, normalizes inline and block mathematics, applies TV5's canonical citation maps, splits prose paragraphs into sentence leaves, extracts figure/table captions, and flattens each cleaned tree in pre-order (`normalize_tree()` / `Normalizer`).
-- `src/parsing/deduplication.py`: merges exact `(kind, content)` matches across versions within each publication, assigns deterministic element identifiers, and emits version-specific `HierarchyRow` records (`deduplicate_publication()` / `Deduplicator`).
+- `src/parsing/normalization.py`: removes nonsemantic LaTeX formatting and comments, normalizes inline and block mathematics, applies the Reference Extraction module's canonical citation maps, splits prose paragraphs into sentence leaves, extracts figure/table captions, and flattens each cleaned tree in pre-order (`normalize_tree()`).
+- `src/parsing/deduplication.py`: merges exact `(kind, content)` matches across versions within each publication, assigns deterministic element identifiers, and emits version-specific `HierarchyRow` records (`deduplicate_publication()`).
 
 ```{mermaid}
 flowchart LR
-    T3["TV3: RawTree (per version)"] --> N["Normalization (normalization.py)"]
-    T5["TV5: Citation maps"] --> N
+    T3["Hierarchical Parser: RawTree (per version)"] --> N["Normalization (normalization.py)"]
+    T5["Reference Extraction: citation maps"] --> N
     N --> NV["NormalizedVersion (per version)"]
     NV --> D["Publication-level deduplication (deduplication.py)"]
     D --> E["elements table (ElementRow)"]
     D --> H["hierarchy table (HierarchyRow)"]
 ```
 
-*Figure 1. End-to-end data flow of the Standardization and Full-Text Deduplication module from TV3/TV5 inputs to the deduplicated `elements` and `hierarchy` tables.*
+*Figure 1. End-to-end data flow of the Standardization and Full-Text Deduplication module from hierarchy and reference inputs to the deduplicated `elements` and `hierarchy` tables.*
 
 ## LaTeX cleanup and math normalization
 
@@ -38,7 +38,7 @@ To clean raw LaTeX without corrupting semantic spans, `normalization.py` uses a 
    - Unwraps single-argument formatting wrappers via balanced-brace matching (`_find_group()`), including `\textbf`, `\textit`, `\emph`, `\textsc`, `\textrm`, `\textsf`, `\texttt`, `\textsl`, `\textup`, `\textmd`, `\textnormal`, `\underline`, `\uline`, `\mbox`, `\hbox`, `\mathrm`, `\textgreek`, and `\abstract` (see Limitations below regarding two-argument `\textcolor`).
    - Drops non-prose commands with their arguments (`\label`, `\index`, `\vspace`, `\hspace`, `\pagestyle`, `\phantom`, and front-matter/file directives such as `\title`, `\author`, `\affiliation`, `\thanks`, `\input`, `\usepackage`, `\bibliography`, `\nocite`).
    - Removes residual environment markers (`\begin{...}`, `\end{...}`), bare layout/font-size switches (`\noindent`, `\centering`, `\small`, `\Large`, `\newpage`, `\quad`, `\toprule`, etc.), line breaks (`\\`, `\\[opt]`), and spacing escapes (`\,`, `\;`, `\:`, `\!`, `\ `).
-   - Rewrites citation commands via TV5's `rewrite_citations()` and protects both citations and `\footnote{...}` behind placeholders.
+   - Rewrites citation commands via the Reference Extraction module's `rewrite_citations()` and protects both citations and `\footnote{...}` behind placeholders.
    - Normalizes non-breaking spaces (`~` to space), TeX quotes (`` `` `` and `''` to `"`), escaped punctuation (`\%`, `\&`, `\#`, `\_`), and collapses all runs of whitespace into single spaces.
 
 ### Inline and block mathematics normalization
@@ -133,15 +133,15 @@ After `clean_tree()`, `_flatten()` performs an iterative pre-order walk assignin
 | Content-bearing nodes | `heading`, `sentence`, `block_formula`, `figure` | Normalized `str` (typically non-empty; may be `""` in edge cases such as captionless figures or headings stripped to empty text) |
 | Structural container nodes | `document`, `list`, `list_item` | Empty string `""` |
 
-If an input `RawTree` has `root is None` (e.g., an `empty_no_tex` version from M1), `normalize_tree()` returns an empty `NormalizedVersion` with `nodes=()` while preserving `status`, `diagnostics`, and `raw_element_count=0` so TV1's statistics module still accounts for every version.
+For `empty_no_tex` and `root_not_found` versions without a tree, the integrated pipeline creates an empty `NormalizedVersion` directly instead of calling `normalize_tree()`. It preserves the version status for coverage statistics and emits no element or hierarchy rows.
 
 ## Citation-key rewrite and cross-version content deduplication
 
-### Applying TV5's citation maps during normalization
+### Applying canonical citation maps during normalization
 
-`normalization.py` delegates citation rewriting to TV5's shared `rewrite_citations(content, citation_map)` helper (`src/parsing/citation_rewrite.py`) whenever `_prepare_text()` encounters a LaTeX citation command (`\[A-Za-z]*[Cc]ite[A-Za-z]*\*?` with up to two optional `[...]` prenote/postnote arguments). Inside each `{key1, key2, ...}` group, keys are trimmed, mapped via `citation_map.get(key, key)`, and deduplicated in order so that alias keys pointing to the same canonical BibTeX entry collapse cleanly while keeping optional arguments intact (for example, `\citep[see][p. 2]{old_key}` becomes `\citep[see][p. 2]{canonical_key}`).
+`normalization.py` delegates citation rewriting to the shared `rewrite_citations(content, citation_map)` helper (`src/parsing/citation_rewrite.py`) whenever `_prepare_text()` encounters a LaTeX citation command (`\[A-Za-z]*[Cc]ite[A-Za-z]*\*?` with up to two optional `[...]` prenote/postnote arguments). Inside each `{key1, key2, ...}` group, keys are trimmed, mapped via `citation_map.get(key, key)`, and deduplicated in order so that alias keys pointing to the same canonical BibTeX entry collapse cleanly while keeping optional arguments intact (for example, `\citep[see][p. 2]{old_key}` becomes `\citep[see][p. 2]{canonical_key}`).
 
-Performing citation rewriting **before** deduplication allows sentences that use different local BibTeX keys across versions to be recognized as identical, provided TV5 has mapped those keys to the same canonical reference and the remaining normalized `(kind, content)` matches exactly.
+Performing citation rewriting **before** deduplication allows sentences that use different local BibTeX keys across versions to be recognized as identical, provided Reference Extraction has mapped those keys to the same canonical reference and the remaining normalized `(kind, content)` matches exactly.
 
 ### Exact publication-scoped deduplication and deterministic IDs
 

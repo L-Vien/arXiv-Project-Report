@@ -7,3 +7,9 @@ execute:
   execute_notebooks: force
   timeout: 120
   allow_errors: false
+sphinx:
+  extra_extensions:
+    - sphinxcontrib.mermaid
+  config:
+    html_static_path: ["_static"]
+    html_css_files: ["report-tables.css"]

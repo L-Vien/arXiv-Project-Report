@@ -6,16 +6,16 @@
 
 An arXiv publication can evolve across multiple submission versions, packaging bibliography information in various forms: `.bib` databases, generated `.bbl` files, inline `thebibliography` environments within `.tex` source files, or combinations thereof. The M2 reference processing module gathers these representations into a unified publication-level bibliography and constructs per-version citation maps to rewrite citation keys consistently.
 
-The module consumes a sequence of TV2 `SourceBundle` objects—typically one bundle per version of a given publication. Each source bundle provides the arXiv identifier, version number, processing status, and an ordered collection of `SourceFile` objects containing relative paths and decoded text content. Because TV2 handles path resolution, macro expansion, and dependency walking, TV5 does not perform filesystem searches or file downloads.
+The module consumes a sequence of Multi-File Gathering `SourceBundle` objects—typically one bundle per version of a given publication. Each source bundle provides the arXiv identifier, version number, processing status, and an ordered collection of `SourceFile` objects containing relative paths and decoded text content. Because Multi-File Gathering handles path resolution, limited path-macro expansion, and dependency walking, Reference Extraction does not perform filesystem searches or file downloads.
 
 The primary entry point, `process_references(sources)`, parses bibliography sources, resolves entry identities across versions, merges conflicting fields, selects canonical citation keys, and returns a `ReferenceBundle`. Its output structure comprises:
 
 | Output Field | Contract Description |
 | --- | --- |
 | `entries` | Tuple of canonical `BibEntry` records representing the publication's unified bibliography. |
-| `citation_maps` | Dictionary mapping each version number (`v1`, `v2`, etc.) to its original-to-canonical key mapping dictionary. |
+| `citation_maps` | Dictionary keyed by integer version numbers (1, 2, etc.), each containing an original-to-canonical citation-key map. |
 | `diagnostics` | Sequence of structured `Diagnostic` objects carrying severity, code, message, and file provenance. |
-| `raw_entry_count` | Total count of bibliography entries parsed before publication-level deduplication. |
+| `raw_entry_count` | Count of entries admitted after .bib precedence over same-key supplemental items, before same-key merge and cross-version deduplication. |
 
 Each `BibEntry` retains both the canonical citation key and normalized bibliographic fields, along with `raw_citation_key`, `raw_entry`, `source_kind`, and `parse_status`. Preserving raw source evidence alongside normalized values enables robust diagnostics and accurate citation rewriting.
 
@@ -73,7 +73,9 @@ Because citation keys are local author choices, different versions of a paper ma
 For each identified bibliographic entity across versions:
 - The canonical citation key is chosen from the earliest version, preferring the lexicographically first key. If the key is already claimed by another group, a numeric suffix is appended to guarantee uniqueness.
 - Fields are combined using source quality ranking (`_entry_quality`), which weights `bibtex` highest, followed by `biber_bbl`, `bibitem`, and `harvard_bbl`, combined with parse status (`parsed`, `partial`, `citation_text_only`).
-- Conflicting DOIs across versions trigger a `REFERENCE_IDENTITY_CONFLICT` warning.
+- Conflicting DOIs across versions trigger a `REFERENCE_IDENTITY_CONFLICT` warning when the same original citation key points to different DOI values.
+
+For example, if `v1` cites `key_a` with DOI `10.1000/example` and a title, while `v2` cites `key_b` with the same DOI and supplies a missing year or URL, the two entries form one DOI group. The canonical key comes from the earliest version (`key_a`); missing fields can be filled from `v2`; the `v2` citation map rewrites `key_b` to `key_a`. This is an illustration of the implemented matching and field-union rules, not an additional measured corpus result. An ambiguous entry without a DOI, arXiv URL, or complete title–author–year identity remains separate.
 
 ## Per-Version Citation Maps and Rewrite Contract
 
@@ -82,7 +84,7 @@ The module produces a per-version mapping dictionary:
 version -> {original_citation_key: canonical_citation_key}
 ```
 
-`rewrite_citations(content, citation_map)` performs pure string transformation on LaTeX source files. It recognizes common citation commands (`\cite`, `\citep`, `\citet*`, `\citeauthor`, `\parencite`) with up to two optional bracket arguments, splits key groups on commas, maps known keys, removes duplicates, and preserves prenotes and postnotes:
+During normalization, `rewrite_citations(content, citation_map)` transforms citation commands in parsed node content; it does not rewrite the retained TeX files on disk. It recognizes common citation commands (`\cite`, `\citep`, `\citet*`, `\citeauthor`, `\parencite`) with up to two optional bracket arguments, splits key groups on commas, maps known keys, removes duplicates, and preserves prenotes and postnotes:
 
 ```text
 Before: See \citep[see][p. 2]{vaswani_attn}.
@@ -90,7 +92,7 @@ Map:    vaswani_attn -> vaswani2017
 After:  See \citep[see][p. 2]{vaswani2017}.
 ```
 
-The M2 pipeline invokes `process_references` once per publication, passing the resulting citation maps to TV4 during normalization so that export BibTeX files and restructured source trees share consistent canonical citation keys.
+The M2 pipeline invokes `process_references` once per publication, passing the resulting citation maps to Standardization during normalization so that export BibTeX files and restructured source trees share consistent canonical citation keys.
 
 ## Diagnostic Reference Table
 
@@ -103,4 +105,4 @@ The M2 pipeline invokes `process_references` once per publication, passing the r
 
 ## Module Boundaries and Limitations
 
-The module extracts and deduplicates bibliography data present in TV2 source bundles; it does not query external APIs. Its output is a publication-level `ReferenceBundle`. The parser prioritizes traceability over aggressive inference: ambiguous rendered citation strings without structured metadata remain separate entries, and macro expansion is intentionally omitted.
+The module extracts and deduplicates bibliography data present in gathered source bundles; it does not query external APIs. Its output is a publication-level `ReferenceBundle`. The parser prioritizes traceability over aggressive inference: ambiguous rendered citation strings without structured metadata remain separate entries, and macro expansion is intentionally omitted.

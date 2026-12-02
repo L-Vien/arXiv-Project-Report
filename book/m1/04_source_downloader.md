@@ -65,11 +65,7 @@ Validation concerns the **downloaded file**, not whether a paper is useful for l
 An arXiv paper can have several revisions. The
 `build_versioned_ids()` function generates a separate
 versioned identifier for each entry in the `versions`
-list supplied through paper metadata. These identifiers
-can then be downloaded individually using
-`download_version()` or processed as a batch using
-`download_many_versions()`. For example, the following
-metadata produces three distinct versioned IDs:
+list supplied through paper metadata. The integrated pipeline downloads each resulting ID through `download_version()`. For example, the following metadata produces three distinct versioned IDs:
 ```python
 paper = {
     "arxiv_id": "2607.28694",
@@ -87,90 +83,29 @@ build_versioned_ids(paper)
 
 `validate_versioned_id()` checks the ID format before a URL is constructed. Separate filenames and completion markers prevent one revision from overwriting another. They also make recovery **version-specific**: a missing or invalid `v2` cache entry can be downloaded again without discarding valid copies of `v1` or `v3`. This is particularly important because the manuscript and bibliography may change between revisions.
 
-For standalone batch use, `download_many_versions()`
-iterates over a list of versioned IDs and calls
-`download_with_status()` for each input. Each result
-contains the versioned ID, download status, file path
-(if available), and error information (if any).
-The function can optionally append these results to
-a JSON Lines (`.jsonl`) file for tracking download
-outcomes.
-
-Within the same batch, successfully downloaded or
-previously cached IDs are recorded to avoid redundant
-downloads if they appear again. Failed IDs remain
-eligible for another attempt.
-
 ## Retries, rate limits, and failures
 
-Network requests may fail due to HTTP errors, timeouts,
-or incomplete transfers. The `download_with_retry()` function
-handles these failures by repeatedly calling `download_version()`
-up to a configured maximum number of attempts. By default,
-the downloader allows **4 attempts** (1 initial attempt and
-3 retries). Each HTTP request uses a configurable timeout
-of 60 seconds (`settings.request_timeout` in `config.py`).
+In the integrated run, `pipeline.py` calls `download_version()` directly and manages retries around it. It can retry transient network failures, HTTP 429, selected HTTP 5xx responses, timeouts, and incomplete transfers up to five times after the first attempt. Ordinary retryable errors use backoff. For HTTP 429, the pipeline respects a usable `Retry-After` value and the shared rate limiter can impose a longer cooldown or pause the run at a checkpoint. Permanent HTTP errors and invalid source formats remain explicit failures.
 
-The function retries HTTP **429, 500, 502, 503, and 504**,
-as well as `URLError`, `TimeoutError`, and
-`IncompleteDownloadError`. For ordinary retryable errors,
-the downloader applies exponential backoff:
-
-$$
-t_{\mathrm{wait}}(k) = 3 \times 2^{k-1}\ \mathrm{seconds},
-$$
-
-where $k$ is the retry number (3, 6, 12 seconds, and so on).
-
-**HTTP 429 (Too Many Requests)** requires special handling.
-When the server provides a `Retry-After` header, the downloader
-parses its value as either a number of seconds or an HTTP date.
-It then selects a conservative cooldown using the larger of
-the server-provided delay and a configured exponential fallback.
-The cooldown is applied through `DEFAULT_RATE_LIMITER` to
-delay subsequent requests.
-
-The `RateLimiter` class manages request pacing using a
-configurable minimum request interval and a shared cooldown
-timestamp. When a positive minimum interval is configured,
-the limiter can increase the request interval after cooldown
-events and gradually reduce it following consecutive
-successful downloads.
-
-The default minimum request interval is **0 seconds**, meaning
-that proactive request spacing is disabled unless configured
-through `ARXIV_SOURCE_REQUEST_INTERVAL`. However, HTTP 429
-responses can still trigger cooldown periods before
-subsequent requests.
-
-Non-retryable HTTP errors, such as 403 and 404, are propagated
-without additional attempts. Invalid source formats also raise
-exceptions rather than being treated as successful downloads.
-If the retry limit is exhausted, `download_with_retry()`
-propagates the final exception to the caller.
-
-
+The official M1 runs used four source workers and an initial source-request interval of **0 seconds**. Rate-limit responses can still increase the effective delay. The benchmark section reports this setting because it materially affects throughput and comparability.
 
 ```{mermaid}
 flowchart TD
-    A["download_with_retry()"] --> B["Call download_version()"]
+    A["Pipeline source worker"] --> B["Call download_version()"]
     B --> C{"Download result?"}
-    C -->|Success| D["Return source Path"]
-    C -->|HTTP 429| E["Retry-After and cooldown"]
-    C -->|Other retryable error| F["Exponential backoff"]
-    C -->|Non-retryable error| G["Raise exception"]
-    E --> H{"Attempts remaining?"}
-    F --> H
+    C -->|Success| D["Return validated source path"]
+    C -->|HTTP 404| E["Try download_pdf() for this version"]
+    C -->|Retryable error| F["Pipeline backoff or cooldown"]
+    C -->|Permanent error| G["Record failure in manifest"]
+    F --> H{"Retries remaining?"}
     H -->|Yes| B
     H -->|No| G
+    E --> I{"Valid PDF?"}
+    I -->|Yes| D
+    I -->|No| G
 ```
 
-*Figure 2. Retry and error-handling workflow of
-`download_with_retry()`. HTTP 429 responses trigger
-rate-limit cooldowns, while other retryable errors
-use exponential backoff. Non-retryable errors and
-exhausted retry attempts propagate exceptions to
-the caller.*
+*Figure 2. Retry and PDF-fallback behavior used by the integrated pipeline. The source downloader raises errors; `pipeline.py` decides whether to retry, fall back to PDF, or record the failed version.*
 
 ### Safe downloads, integrity checks, and cache reuse
 
@@ -187,10 +122,6 @@ without issuing another HTTP request.
 If the cached file is missing or fails verification, the
 downloader starts a new transfer. It does not resume a
 partially downloaded file from the point of interruption.
-The `remove_cached_source()` function is also provided
-for explicit cache cleanup, removing both the source file
-and its completion marker.
-
 ### PDF handling
 
 
@@ -210,63 +141,21 @@ a temporary `.pdf.part` file, verifies transfer completeness
 and the `%PDF-` signature, then finalizes the `.pdf` file
 and writes an integrity marker.
 
-The downloader itself does not automatically invoke
-`download_pdf()` when `/src/` returns HTTP 404.
-Instead, this function can be called by the integrated
-pipeline to perform PDF fallback. Both downloading
-mechanisms preserve the retrieved file without attempting
-to extract TeX content.
+When `/src/` returns HTTP 404, the integrated pipeline calls `download_pdf()` for the same version. Both downloading mechanisms preserve the retrieved file without attempting to extract TeX content.
 
 ## Download output contract
 
-The Source Downloader produces validated download artifacts
-and structured results that can be consumed by subsequent
-modules. Its primary responsibility is to retrieve and
-verify source files, not to extract or interpret their
-scientific content.
+The integrated pipeline uses validated per-version source artifacts and PDF fallback artifacts. Temporary `.part` files are never treated as completed downloads.
 
-The module provides the following outputs:
+| Artifact or result | Used by the pipeline for |
+| --- | --- |
+| `<versioned_id>.source` and `.source.ok` | Validated `/src/` bytes and integrity marker for cache reuse. |
+| `<versioned_id>.source.part` | Temporary transfer file, removed after failure. |
+| `<versioned_id>.pdf` and `.pdf.ok` | Validated version-specific PDF fallback and marker after `/src/` HTTP 404. |
+| `<versioned_id>.pdf.part` | Temporary PDF transfer file. |
+| `manifest.jsonl` version result | Download and processing outcome, timing, and error status. |
 
-| Artifact or result | Function | Description |
-| --- | --- | --- |
-| `<versioned_id>.source` | `download_version()` | Downloaded source content from the version-specific `/src/` endpoint. |
-| `<versioned_id>.source.ok` | `write_integrity_marker()` | Completion marker containing download status, file size, modification timestamp, SHA-256 checksum, and completion time. |
-| `<versioned_id>.source.part` | `_download_file()` | Temporary file used during source downloading; it is not considered a completed artifact. |
-| `<versioned_id>.pdf` | `download_pdf()` | Downloaded PDF content from the version-specific `/pdf/` endpoint. |
-| `<versioned_id>.pdf.ok` | `write_integrity_marker()` | Integrity marker for a successfully downloaded PDF. |
-| `<versioned_id>.pdf.part` | `_download_file()` | Temporary file used during PDF downloading. |
-| `Path` | `download_version()`, `download_with_retry()`, `download_pdf()` | Path to the successfully downloaded or reused file. |
-| Result dictionary | `download_with_status()` | Structured outcome containing `versioned_id`, `status`, `path`, and `error`. |
-| Result list / JSONL | `download_many_versions()` | Collection of per-version download results, optionally appended to a JSON Lines file. |
-
-### Download status reporting
-
-The `download_with_status()` function provides three
-possible download statuses:
-
-- **`downloaded`**: The source file was successfully downloaded.
-- **`skipped`**: A valid cached source file already existed.
-- **`failed`**: The download operation failed, and error information was recorded.
-
-Each result contains the following fields:
-
-```python
-{
-    "versioned_id": "2607.28694v1",
-    "status": "downloaded",
-    "path": "<output_dir>/2607.28694v1.source",
-    "error": None
-}
-```
-
-For batch operations, `download_many_versions()` returns
-a list of these result dictionaries and can optionally
-append each result to a JSONL file.
-
-The downloader preserves downloaded bytes and their
-integrity metadata. Archive extraction, TeX file
-selection, and subsequent content processing are
-outside the responsibilities of this module.
+A valid PDF is passed to the source processor as `no_tex`. If no archive or PDF is available, processing remains `not_started` in the run manifest. The downloader itself does not extract TeX or references.
 
 ### Observability and evaluation
 
@@ -281,7 +170,7 @@ experimental results:
 
 | Metric | What it indicates |
 | --- | --- |
-| `source_download_time_seconds` | Accumulated time spent in version-download calls, including any retry delays within those calls. |
+| `source_download_time_seconds` | Accumulated time spent in version-download calls, including retry delays controlled by the pipeline. |
 | `downloader_http_429_count` | Number of recorded HTTP 429 responses during source/PDF attempts. |
 | `downloader_retry_count` | Number of scheduled retries. |
 | `downloader_retry_sleep_seconds` | Accumulated scheduled retry delay. |

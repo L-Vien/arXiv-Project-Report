@@ -7,6 +7,10 @@ numpy>=1.24,<3.0
 
 # Data Visualization
 matplotlib>=3.7,<4.0
+plotly>=6.0,<7.0
 
 # Jupyter Notebook Kernel
 ipykernel>=6.0,<7.0
+
+# Mermaid diagrams in module chapters
+sphinxcontrib-mermaid>=2.0,<3.0

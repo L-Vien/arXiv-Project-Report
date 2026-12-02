@@ -1,6 +1,6 @@
 # Reference Crawling Module
 
-<!-- Owner: TV5 — Bá Đạt; implementation: reference_crawler.py, reference_enrichment.py. -->
+<!-- Owner: TV5 — Bá Đạt; integrated implementation: reference_crawler.py. -->
 
 ## Role in the M1 Pipeline
 
@@ -10,17 +10,17 @@ The M1 pipeline architecture cleanly separates orchestration, discovery, and dow
 
 ## Input Parameters and Configuration
 
-The `ReferenceCrawler` class accepts several configuration parameters that govern its execution environment, rate pacing, retries, and batching behavior:
+The integrated pipeline constructs `ReferenceCrawler` with the following effective inputs:
 
-| Parameter | Type | Default | Description |
-| --- | --- | --- | --- |
-| `corpus_dir` | String or Path | `"data/corpus"` | Root directory where paper folders and JSON artifacts are stored. |
-| `log_dir` | String or Path | `"log"` | Directory where log files, performance summaries, and metrics are written. |
-| `request_delay` | Float | `1.2` | Base time interval in seconds between consecutive API requests. |
-| `max_retries` | Float / Int | `5` | Maximum number of transient error retry attempts per batch. |
-| `batch_size` | Integer | `100` | Number of paper IDs submitted in a single Semantic Scholar batch request (integrated M1 pipeline uses 25). |
-| `api_key` | String or None | `None` | Comma-separated API keys; if omitted, keys are loaded from environment variables (`S2_API_KEY_*`, `SEMANTIC_SCHOLAR_API_KEY_*`). |
-| `max_workers` | Integer or None | `None` | Maximum thread concurrency in the pool (defaults to the number of available API keys). |
+| Parameter | Integrated behavior |
+| --- | --- |
+| `corpus_dir` | The run's range-specific corpus directory. |
+| `log_dir` | A temporary diagnostic directory by default; a persistent debug directory only when requested. |
+| `request_delay` | Base spacing of 1.2 seconds per API key. |
+| `max_retries` | Pipeline retry policy, five transient attempts in the official configuration. |
+| `batch_size` | 25 publication IDs per Paper Batch request. |
+| `api_key` | Loaded from configured environment variables. |
+| `max_workers` | `PipelineConfig.reference_workers`, capped by the number of available keys. |
 
 ## Semantic Scholar API Integration and Rate Limiting
 
@@ -67,23 +67,11 @@ The crawler normalizes each raw Semantic Scholar reference dictionary into the M
 | `ref_publication_date` | String or null | Semantic Scholar publication date string. |
 | `ref_publication_year` | Integer or null | Four-digit integer year parsed from Semantic Scholar year. |
 | `ref_venue` | String or null | Trimmed venue or journal name. |
-| `ref_submission_date` | Null | Intentionally kept `null` during crawling; populated exclusively by the enrichment pass. |
-
-## arXiv Submission Date Enrichment (`reference_enrichment.py`)
-
-Semantic Scholar's `publicationDate` and `year` fields represent bibliographic publication milestones rather than arXiv preprint submission dates. To maintain rigorous chronological provenance, `reference_enrichment.py` performs a separate, cacheable lookup against arXiv's metadata API for all references possessing a normalized `ref_arxiv_id`.
-
-The enrichment process:
-1. Scans all schema-v2 `references.json` files in the corpus.
-2. Collects unique canonical `ref_arxiv_id` values not present in the local cache (`.arxiv_candidate_metadata_cache.json`).
-3. Fetches preprint metadata in batches using the `arxiv` Python client.
-4. Populates `ref_submission_date` with the initial arXiv submission date (`published`) and records `ref_submission_date_source: "arxiv"`.
-5. Backfills DOI (`ref_doi`) and venue (`ref_venue`) only when those fields were absent from the Semantic Scholar record.
-6. Writes updated reference documents atomically.
+| `ref_submission_date` | Null | Kept `null` in the integrated crawler output; Semantic Scholar publication dates are not arXiv submission dates. |
 
 ## Output Artifacts, Caching, and Diagnostics
 
-For each processed citing paper, the crawler writes a schema-versioned file (`references.json`) inside the paper's corpus directory (`data/corpus/<arxiv-id>/`).
+For each processed citing paper, the crawler writes a schema-versioned file (`references.json`) inside the paper's range-specific corpus directory (`<corpus-dir>/range-XX/<arxiv-id>/`).
 
 ### File Schema Example
 
@@ -112,8 +100,7 @@ For each processed citing paper, the crawler writes a schema-versioned file (`re
       "ref_doi": "10.5555/3295222.3295349",
       "ref_publication_date": "2017-06-12",
       "ref_publication_year": 2017,
-      "ref_venue": "Advances in Neural Information Processing Systems",
-      "ref_submission_date_source": "arxiv"
+      "ref_venue": "Advances in Neural Information Processing Systems"
     }
   ]
 }
@@ -124,7 +111,7 @@ For each processed citing paper, the crawler writes a schema-versioned file (`re
 - **Cache Reuse:** When `force_refresh` is false, existing `success` or `not_found` records with matching schema versions are loaded directly, bypassing API calls.
 - **Cache Preservation:** If a refresh attempt encounters a transient failure (`retryable_failure` or `permanent_failure`), but a valid non-empty `success` cache already exists on disk, the existing cache is preserved, and the failure is recorded in `last_failure.json`.
 - **Atomic Writes:** New or updated JSON records are written to a temporary file (`references.json.tmp`) and moved atomically via `os.replace`, preventing partial file corruption.
-- **Asynchronous Metrics:** Per-paper execution metrics are queued to a background daemon thread and appended to `reference_metrics.jsonl`, while aggregate run statistics are saved to `crawler_performance_summary.jsonl` and `crawler_performance_summary.json`.
+- **Run observability:** The integrated pipeline records reference-stage outcomes in `manifest.jsonl` and aggregate counts and timings in `summary.json`. The crawler's detailed metrics are diagnostic data, not the submitted reference corpus.
 
 ## Design Boundaries and Limitations
 

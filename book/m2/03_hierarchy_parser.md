@@ -222,8 +222,8 @@ Common status values are:
 
 - `ok`: parsing finished without a diagnostic that requires partial status.
 - `partial_parse`: the parser kept the available tree but found a supported error or limitation.
-- `empty_no_tex`: there were no TeX files to parse.
-- `root_not_found`: the required main TeX file could not be found.
+- `empty_no_tex`: there were no TeX files to parse. The integrated pipeline creates an empty `RawTree` without calling `parse_structure()` for this input.
+- `root_not_found`: the required main TeX file could not be found. When the bundle has no files, the integrated pipeline creates an empty `RawTree` without calling `parse_structure()`.
 
 Diagnostics describe problems detected during
 structural parsing. Each diagnostic contains a

@@ -5,7 +5,7 @@
 This module transforms raw downloaded arXiv source payloads and discovered paper metadata into a clean, resumable, and schema-compliant corpus layout for Milestone 2. It is implemented across two components:
 
 - `src/crawling/processor.py`: inspects downloaded version archives using magic-byte signatures and TAR validation, selectively extracts files with selected text-source extensions (`.tex`, `.bib`, `.bbl`), excludes binary media, and writes an explicit per-version status record (`source_status.json`) whenever invoked.
-- `src/crawling/metadata.py`: defines canonical arXiv identifier parsing and corpus directory conventions, normalizes paper-level metadata into the `papers` schema (`metadata.json`), and provides a standalone validation utility (`validate_metadata()`) for checking stored metadata integrity.
+- `src/crawling/metadata.py`: defines canonical arXiv identifier parsing and corpus directory conventions, normalizes paper-level metadata into the `papers` schema (`metadata.json`), and writes normalized publication-level `metadata.json` records used by the integrated pipeline.
 
 ```{mermaid}
 flowchart TD
@@ -29,16 +29,14 @@ flowchart TD
 
 ### Format detection
 
-The arXiv `/src/{id}` endpoint does not guarantee a uniform container format or reliable file extension. Before extraction, `detect_source_type()` combines 8-byte magic-byte signature inspection with `tarfile.is_tarfile()` validation to classify each payload into one of six types:
+The arXiv `/src/{id}` endpoint does not guarantee a uniform container format or reliable file extension. For payloads accepted by the integrated downloader, `detect_source_type()` combines magic-byte inspection with TAR validation to identify the source format before extraction:
 
 | Detected `source_type` | Detection Rule | Extraction Strategy |
 | --- | --- | --- |
 | `tar_gz` | Starts with gzip header `\x1f\x8b` and passes `tarfile.is_tarfile()` | Stream members via `tarfile.open(..., "r:*")` and filter by extension |
 | `gz_single` | Starts with gzip header `\x1f\x8b` but is not a tar archive | Decompress single-file gzip stream and save as `main.tex` if heuristic text check passes |
 | `tar` | Passes `tarfile.is_tarfile()` without gzip header | Stream members via `tarfile.open(..., "r:*")` and filter by extension |
-| `zip` | Starts with ZIP signature `PK\x03\x04` (including `.docx`) | Stream members via `zipfile.ZipFile` and filter by extension |
 | `pdf` | Starts with `%PDF` | Skip extraction; record `raw_size = archive_size` and status `no_tex` |
-| `unknown` | None of the above | Skip extraction; record `raw_size = archive_size` and status `no_tex` |
 
 For `gz_single` payloads, `_extract_single_gz()` applies a lightweight heuristic filter—rejecting streams starting with `%PDF` or `%!PS`, or containing a NUL byte (`\x00`) within the first 1,024 bytes—to avoid writing gzipped PDF, PostScript, or obvious binary payloads as `main.tex`.
 
@@ -64,12 +62,12 @@ To harden archive extraction against malformed submissions and interrupted runs:
 
 `metadata.py` centralizes identifier parsing and corpus path resolution so that modules read and write consistent locations:
 
-- `parse_arxiv_id(raw)` accepts both modern arXiv IDs (`YYMM.NNNNN` / `YYMM.NNNN`, e.g., `2609.07834v2`) and pre-2007 legacy IDs (`archive/YYMMNNN`, e.g., `hep-th/9901001v1`), stripping optional `arXiv:` prefixes, `arxiv.org/(abs|pdf|src)/` URL prefixes, and `.pdf` suffixes, and returning `(base_id, version_or_none)`. Note that legacy ID parsing is supported at the `metadata.py` utility level, whereas `downloader.py`'s `build_versioned_ids()` currently validates modern `YYMM.NNNN(N)` identifiers, so end-to-end crawling targets modern arXiv IDs.
+- `parse_arxiv_id(raw)` normalizes versioned IDs and optional arXiv URL or prefix forms. The official end-to-end run uses modern `YYMM.NNNN(N)` IDs from the assigned ranges.
 - `paper_dir_name(arxiv_id)` maps the versionless base ID into a filesystem-safe folder name by replacing `.` with `-` and `/` with `_` (for example, `2609.07834` becomes `2609-07834`, and `hep-th/9901001` becomes `hep-th_9901001`).
 - `paper_dir(corpus_dir, arxiv_id)` and `version_dir(corpus_dir, arxiv_id, version)` define the two-level corpus layout:
 
 ```text
-<corpus_dir>/
+<corpus_dir>/range-XX/
   <yymm-id>/
     metadata.json          # normalized paper-level metadata (papers table)
     v1/
@@ -93,15 +91,13 @@ To harden archive extraction against malformed submissions and interrupted runs:
 | `revised_dates` | `list[str]` | Deduplicates date entries while preserving input order (chronological sorting is not performed by `metadata.py`; upstream `discovery.py` supplies ordered ISO strings). |
 | `venue` | `str \| None` | Stripped publication venue/journal reference string, or `None` when absent or empty. |
 
-### Persistence and standalone validation utility
+### Persistence in the integrated run
 
-`save_metadata()` runs `normalize_paper_metadata()`, writes the JSON payload (UTF-8, `ensure_ascii=False`, 2-space indentation) to `metadata.json.tmp`, and commits it via `os.replace()`; it does not automatically invoke `validate_metadata()`.
-
-Separately, `validate_metadata()` provides a utility for checking stored `metadata.json` files: it verifies readable JSON, presence of all six required keys (`_REQUIRED_KEYS`), a parseable `arxiv_id`, non-empty `title`, a non-empty list of non-empty `authors`, a non-empty `submission_date`, a list of non-empty string `revised_dates`, and a `venue` of type `str` or `None` (it does not validate strict ISO 8601 syntax or reject whitespace-only strings in `authors`/`revised_dates`). Although designed to support integrity checks, `validate_metadata()` is not currently called by `src/crawling/pipeline.py`.
+`DefaultSourceProcessor` calls `save_metadata()` once per discovered publication before processing its versions. `save_metadata()` applies `normalize_paper_metadata()`, writes UTF-8 JSON to `metadata.json.tmp`, then commits it with `os.replace()`. The recorded metadata, version statuses, and retained files are assessed in [Working Corpus and Validation](07_corpus_and_validation.md).
 
 ## Empty, invalid, and PDF-only sources
 
-Not every arXiv submission version contains extractable LaTeX source: authors may upload PDF-only papers, Word documents (`.docx`, detected as `zip` with no `.tex` members), gzipped PostScript, archives containing only `.bib`/`.bbl` files, or corrupted/truncated archives. Rather than silently omitting processed versions or raising unhandled exceptions that abort a batch run, `processor.py` writes an explicit `source_status.json` record for every version passed to `process_version()`.
+Not every arXiv submission version contains extractable LaTeX source: authors may upload PDF-only papers, gzipped PostScript, archives containing only `.bib`/`.bbl` files, or corrupted/truncated archives. Rather than silently omitting processed versions or raising unhandled exceptions that abort a batch run, `processor.py` writes an explicit `source_status.json` record for every version passed to `process_version()`.
 
 ### Per-version status model (`ProcessResult` / `source_status.json`)
 
@@ -110,7 +106,7 @@ Every invocation of `process_version()` returns a `ProcessResult` dataclass and 
 | `status` | Meaning | Files in `v<n>/` |
 | --- | --- | --- |
 | `ok` | Extraction succeeded and at least one `.tex` file was retained | Kept `.tex`/`.bib`/`.bbl` files + `source_status.json` |
-| `no_tex` | Processing completed, but no `.tex` file was retained (includes PDF-only, `unknown`, `.docx`, or archives containing only `.bib`/`.bbl`) | `source_status.json` plus any retained `.bib`/`.bbl` files; for PDF-only or unsupported payloads, only `source_status.json` (`kept_files: []`, `kept_size: 0`) |
+| `no_tex` | Processing completed, but no `.tex` file was retained (includes PDF-only or archives containing only `.bib`/`.bbl`) | `source_status.json` plus any retained `.bib`/`.bbl` files; for PDF-only payloads, only `source_status.json` (`kept_files: []`, `kept_size: 0`) |
 | `missing` | Expected archive file was not found on disk | `source_status.json` (`error: "archive not found"`); previously existing files may remain |
 | `extract_error` | Corrupted archive or I/O failure (`TarError`, `BadZipFile`, `BadGzipFile`, `EOFError`, `zlib.error`, `OSError`) | `source_status.json` (`error: "<ExcType>: <msg>"`); previously existing files may remain |
 
@@ -120,6 +116,6 @@ The serialized JSON record stores `status`, `source_type`, `archive_size` (downl
 
 `src/crawling/pipeline.py` consumes `ProcessResult` outputs to aggregate paper-level status, drive resume checks, and feed run statistics:
 
-1. **Distinguishing processing outcomes from pre-processing failures**: Whenever `process_version()` runs, `v<n>/source_status.json` explicitly records whether TeX was extracted (`ok`), absent (`no_tex`), missing, or corrupted. However, if a version fails during the preceding download stage (`archive_path = None`), `pipeline.py` does not call `process_version()`—the failure is logged in pipeline results, and `v<n>/source_status.json` may be absent. The separate `src/crawling/reconciliation.py` module provides an audit utility (`audit_version_coverage()`) to identify missing on-disk version status records; it reports coverage gaps but does not automatically repair them or run as part of the crawling pipeline.
+1. **Distinguishing processing outcomes from pre-processing failures**: Whenever `process_version()` runs, `v<n>/source_status.json` explicitly records whether TeX was extracted (`ok`), absent (`no_tex`), missing, or corrupted. However, if a version fails during the preceding download stage (`archive_path = None`), `pipeline.py` does not call `process_version()`—the failure is logged in pipeline results, and `v<n>/source_status.json` may be absent. The run manifest therefore remains the source of truth for pre-processing download failures. The supplied final corpus snapshot has 124 `missing` inventory status files for the same failed versions; these are not processor results created by the current integrated path.
 2. **Paper-level status aggregation**: The crawling pipeline treats both `ok` and `no_tex` as usable version outcomes. If every version of a paper ends in `{ok, no_tex}`, the paper's `source.status` becomes `success` (all `ok`) or `success_with_no_tex` (at least one `no_tex`)—unless the paper-level `metadata.save_metadata()` step failed, in which case `pipeline.py` downgrades `source.status` to `partial_success`. Mixed outcomes across versions also yield `partial_success`, while total failures propagate as `retryable_failed` or `permanent_failed`.
 3. **Version-level resume and storage metrics**: Version-level resume is implemented through `source_status.json`, file-existence checks, and retained-size verification (`_is_complete()` in `processor.py` and `_complete_process_result()` in `pipeline.py`), allowing interrupted runs to skip already completed versions without re-extraction. Simultaneously, `stats.py` aggregates `archive_size`, `raw_size` (uncompressed pre-filter size), and `kept_size` (post-filter size) from processing results to report storage reduction across the corpus.
