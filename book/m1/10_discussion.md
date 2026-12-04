@@ -8,8 +8,6 @@ Filtering the extracted sources reduced recorded bytes by 95.18%, leaving a mean
 
 Two integrity exceptions remain in the final corpus. One `ok` version has a retained-byte count that differs from the files on disk; another lists a TeX file that is absent. The first should have its status size recomputed after inspection. The second should be re-extracted or marked unsuitable for parsing until the listed `main.tex` is restored. The 124 missing-source versions and 13 unsuccessful reference lookups should remain explicit in downstream data-quality counts. Semantic Scholar reference records are publication-level and may omit or delay some citations, especially for recent submissions; this crawl does not validate the semantic accuracy of each reference or submission date.
 
-The benchmark used four source workers and a recorded source-request interval of zero seconds. The course recommends more conservative arXiv request pacing, so later runs should record and apply a compliant effective interval. Because per-paper end-to-end latency and timestamped resource samples were not retained, this report presents throughput-normalized wall time and aggregate resource measurements rather than reconstructing unavailable traces.
-
 ## Parsing input contract
 
 M2 receives the final working corpus by publication and version. For each discovered publication it can read normalized `metadata.json`, `references.json`, and the expected version list. It should classify versions before parsing:

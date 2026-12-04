@@ -1,7 +1,5 @@
 # Reference Crawling Module
 
-<!-- Owner: TV5 — Bá Đạt; integrated implementation: reference_crawler.py. -->
-
 ## Role in the M1 Pipeline
 
 The reference crawling module is responsible for enriching citing arXiv papers with bibliographic reference records indexed by Semantic Scholar. Operating as part of Milestone 1 (M1), the crawler performs a one-hop lookup: it retrieves the bibliography for each processed paper from an external graph API, but does not recursively crawl the cited papers. 

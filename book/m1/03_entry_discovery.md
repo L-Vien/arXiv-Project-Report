@@ -1,22 +1,10 @@
 # Entry Discovery Module
 
-<!-- Owner: TV2 — Minh Thư; implementation: discovery.py. -->
-
 ## Assigned ID resolution and paper metadata
 
 The official M1 pipeline reads five assigned arXiv ID ranges from `input/member_ranges.csv`. It found 25,000 publications, 5,000 in each range; these are discovered papers, not the count of every numeric candidate ID in a cross-month range. Metadata discovery must resolve IDs reliably, retain accurate publication and revision information, and keep the run resumable at this scale.
 
 The integrated discovery adapter uses the arXiv metadata API through the `arxiv` Python client. Its client configuration spaces metadata requests by three seconds. `pipeline.py` controls range validation, batching, retry, checkpoints, and downstream scheduling.
-
-### Input parameters
-
-| Parameter | Role in the integrated run |
-| --- | --- |
-| `input/member_ranges.csv` | Five assigned start and end boundaries. |
-| `--output-dir` | Directory for `input.json`, discovery journal, manifest, state, and summary. |
-| `--corpus-dir` | Directory for publication metadata, source, and reference records. |
-| Discovery batch size | 100 IDs, with a fallback batch size of 25. |
-| `--resume` | Continue unfinished work only when the saved input fingerprint matches. |
 
 ### Input Validation
 

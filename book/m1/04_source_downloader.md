@@ -1,7 +1,5 @@
 # Source Downloader Module
 
-<!-- Owner: TV3 — Bảo Nhi; primary implementation: src/crawling/downloader.py. -->
-
 The **Source Downloader** retrieves the source files associated with each discovered arXiv paper and its revisions. It operates between the **Discovery** stage, which supplies paper metadata and version information, and the **Source Processor**, which extracts the text-based files required by subsequent stages. The downloader is responsible for obtaining the bytes, checking their validity, managing a reusable download cache, and reporting failures. It does not parse scientific content or extract references.
 
 ## Downloading each version

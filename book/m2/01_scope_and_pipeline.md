@@ -50,4 +50,4 @@ From the [source repository](https://github.com/L-Vien/arXiv-Project), install t
 python -m src.parsing.cli --corpus-dir "$DATA_ROOT/corpus" --output-dir "$DATA_ROOT/m2" --all --workers 2 --batch-size 8
 ```
 
-The resulting range directories contain the three tables, version manifest, statistics, validation report, and benchmark record. This Jupyter Book generates its result tables and figures from the compact run extracts during compilation; the full corpus is not bundled into the book. The source repository's README documents environment setup and the M1 command.
+The resulting range directories contain the three tables, version manifest, statistics, validation report, and benchmark record. This Jupyter Book generates its result tables and figures from the compact run extracts during compilation; the full corpus is not bundled into the book. The source repository's README documents environment setup and the command.

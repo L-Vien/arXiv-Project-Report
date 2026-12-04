@@ -1,7 +1,5 @@
 # Source Processing and Metadata Module
 
-<!-- Owner: TV4 — Quốc Học; implementation: processor.py and metadata.py. -->
-
 This module transforms raw downloaded arXiv source payloads and discovered paper metadata into a clean, resumable, and schema-compliant corpus layout for Milestone 2. It is implemented across two components:
 
 - `src/crawling/processor.py`: inspects downloaded version archives using magic-byte signatures and TAR validation, selectively extracts files with selected text-source extensions (`.tex`, `.bib`, `.bbl`), excludes binary media, and writes an explicit per-version status record (`source_status.json`) whenever invoked.

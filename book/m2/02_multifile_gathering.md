@@ -1,7 +1,5 @@
 # Multi-File Gathering Module
 
-<!-- Owner: TV2 — Minh Thư; implementation: compilation_path.py. -->
-
 ## Root-file detection and compilation path
 
 <!-- Find the file containing \documentclass; transitively resolve active \input/\include with relative paths and .tex extensions. -->
@@ -9,9 +7,7 @@
 ### Reading files safely
  
 Before the module looks for any command in a file, it cleans the text in two ways. First, it removes comments: everything from a percent sign to the end of the line is dropped, except where the percent sign is escaped, and line numbers are preserved so that later messages can point to the right line. Second, it blanks out the contents of environments that LaTeX does not execute, namely verbatim, lstlisting and comment blocks. As a result, an include or a document-class declaration that only appears in a comment or in a code listing is treated as if it were not there.
- 
-When listing files, the module ignores macOS leftovers (the __MACOSX folder and files starting with "._"), and it ignores symbolic links that point outside the source folder, so that nothing from outside the archive can be pulled in.
- 
+
 Files are decoded as UTF-8 first, then Windows-1252, then Latin-1. The module never substitutes unreadable characters with a placeholder, because that would silently destroy accented characters. When a file is not valid UTF-8, an informational note records which encoding was used.
 
 ### Choosing the root file
