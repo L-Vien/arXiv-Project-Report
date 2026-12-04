@@ -27,4 +27,4 @@ This Jupyter Book has two main chapters: Milestone 1 documents crawling, corpus 
 ## Repositories
 
 - Source Code: https://github.com/L-Vien/arXiv-Project
-- Report: [Insert GitHub Pages URL]
+- Report: https://l-vien.github.io/arXiv-Project-Report
